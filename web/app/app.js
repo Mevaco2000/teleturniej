@@ -122,7 +122,13 @@
      Przeglądarki różnie kończą wypowiedź: Safari i część telefonów z Androidem pokazują tekst
      roboczy, ale nigdy nie zatwierdzają go jako końcowego. Dlatego odpowiedź idzie do serwera
      po chwili ciszy albo od razu po stuknięciu w usłyszany tekst. Gdy przeglądarka przestanie
-     słuchać, zanim gracz coś powie, mikrofon włącza się ponownie. */
+     słuchać, zanim gracz coś powie, mikrofon włącza się ponownie.
+
+     Telefon zaczyna słuchać dopiero chwilę po stuknięciu (Android daje wtedy sygnał), a słowa
+     powiedziane wcześniej przepadają. Dlatego „mów teraz” pojawia się dopiero, gdy mikrofon
+     naprawdę słucha. Nasłuch jest ciągły, bo w trybie pojedynczej wypowiedzi Android kończy
+     go przy pierwszym hałasie (telewizor, śmiech), a odpowiedź gracza wpada w przerwę przed
+     ponownym startem. */
 
   var MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0V11a3.5 3.5 0 0 0 3.5 3.5zm6-3.5a6 6 0 0 1-12 0H4.2a7.8 7.8 0 0 0 6.9 7.7V21h1.8v-2.3a7.8 7.8 0 0 0 6.9-7.7z"/></svg>';
 
@@ -134,7 +140,16 @@
     // Tyle razy mikrofon wraca, gdy przeglądarka skończyła słuchać, nie słysząc odpowiedzi.
     var MAX_RETRIES = 6;
     var TV_REFRESH_MS = 10000;
+    // Przeglądarka bez zdarzenia „audiostart” też dostaje „mów teraz”, tylko później.
+    var READY_FALLBACK_MS = 1500;
+    // Android zwalnia mikrofon z opóźnieniem: zbyt szybki ponowny start kończy się od razu.
+    var RESTART_MS = 300;
     var rec = null;
+    // Bieżący nasłuch już słucha (przyszło „audiostart” albo tekst).
+    var ready = false;
+    var readyTimer = null;
+    // Po stuknięciu mikrofon choć raz słuchał: odmowa przy ponownym starcie to nie brak zgody.
+    var started = false;
     var form = null;
     // The Floor: mikrofon słucha przez cały czas gracza, a każda wypowiedź to osobna odpowiedź.
     var sticky = false;
@@ -185,8 +200,25 @@
     function listening(f, on) {
       if (!f) return;
       if (on) f.classList.add("listening"); else f.classList.remove("listening");
+      if (on && !ready) f.classList.add("warming"); else f.classList.remove("warming");
       var label = f.querySelector(".mic-label");
-      if (label) label.textContent = on ? (sticky ? "Słucham… stuknij, by wyłączyć" : "Słucham… mów teraz") : "Stuknij i powiedz";
+      if (!label) return;
+      if (!on) label.textContent = "Stuknij i powiedz";
+      else if (!ready) label.textContent = "Chwila…";
+      else label.textContent = sticky ? "Słucham… stuknij, by wyłączyć" : "Słucham… mów teraz";
+    }
+
+    function markReady(r) {
+      if (rec !== r || ready) return;
+      ready = true;
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
+      // Krótka wibracja tylko przy pierwszym starcie po stuknięciu, nie przy każdym wznowieniu.
+      if (!started) vibrate(30);
+      started = true;
+      listening(form, true);
     }
 
     function clearTimers() {
@@ -198,10 +230,15 @@
         clearTimeout(restartTimer);
         restartTimer = null;
       }
+      if (readyTimer) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
     }
 
     function halt() {
       clearTimers();
+      ready = false;
       if (rec) {
         var r = rec;
         rec = null;
@@ -241,11 +278,13 @@
 
     function restartSoon() {
       if (restartTimer) clearTimeout(restartTimer);
+      // W przerwie przed ponownym startem telefon nie słucha, więc gracz widzi „Chwila…”.
+      ready = false;
       listening(form, true);
       restartTimer = setTimeout(function () {
         restartTimer = null;
-        if (wanted && !rec && alive(form)) start(form);
-      }, 150);
+        if (wanted && !rec && alive(form)) start(form, true);
+      }, RESTART_MS);
     }
 
     function giveUp(text) {
@@ -254,7 +293,8 @@
       status(form, text, "bad");
     }
 
-    function start(f) {
+    /* auto: start bez stuknięcia (wznowienie, kolejne hasło w The Floor). */
+    function start(f, auto) {
       if (!api.supported || !alive(f)) return;
       halt();
       form = f;
@@ -262,9 +302,22 @@
       r.lang = "pl-PL";
       r.interimResults = true;
       r.maxAlternatives = 5;
-      r.continuous = sticky;
+      // Także przy jednej odpowiedzi: koniec wyznacza pierwszy wynik końcowy albo chwila ciszy.
+      r.continuous = true;
+      r.onstart = function () {
+        if (rec !== r || ready) return;
+        if (readyTimer) clearTimeout(readyTimer);
+        readyTimer = setTimeout(function () {
+          readyTimer = null;
+          markReady(r);
+        }, READY_FALLBACK_MS);
+      };
+      r.onaudiostart = r.onsoundstart = r.onspeechstart = function () { markReady(r); };
       r.onresult = function (e) {
         if (rec !== r) return;
+        markReady(r);
+        // Długie mówienie przedłuża ciszę na telewizorze (wysyłane najwyżej co kilka sekund).
+        quietTv(true);
         var interim = "";
         for (var i = e.resultIndex; i < e.results.length; i++) {
           var result = e.results[i];
@@ -296,7 +349,10 @@
       r.onerror = function (e) {
         if (rec !== r) return;
         var why = e.error;
-        if (why === "not-allowed" || why === "service-not-allowed") {
+        if ((why === "not-allowed" || why === "service-not-allowed") && auto && started) {
+          // iPhone nie pozwala wznowić nasłuchu bez stuknięcia, choć zgodę na mikrofon gracz dał.
+          giveUp("Mikrofon się wyłączył. Stuknij go i powiedz jeszcze raz.");
+        } else if (why === "not-allowed" || why === "service-not-allowed") {
           giveUp("Brak zgody na mikrofon. Zezwól na niego w ustawieniach przeglądarki albo wpisz odpowiedź.");
         } else if (why === "audio-capture") {
           giveUp("Nie znaleziono mikrofonu. Wpisz odpowiedź.");
@@ -327,10 +383,11 @@
         if (silent) status(form, "Nic nie usłyszałem. Stuknij i spróbuj jeszcze raz.", "bad");
       };
       rec = r;
+      // Telewizor cichnie, zanim mikrofon zacznie słuchać, żeby lektor nie trafił do odpowiedzi.
+      quietTv(true);
       try {
         r.start();
         listening(f, true);
-        quietTv(true);
       } catch (err) {
         rec = null;
         giveUp("Nie udało się włączyć mikrofonu. Wpisz odpowiedź.");
@@ -356,9 +413,10 @@
       wanted = true;
       heard = null;
       retries = 0;
+      started = false;
       status(f, "", "");
       showHeard(f);
-      start(f);
+      start(f, false);
     };
 
     /* Stuknięcie w usłyszany tekst wysyła go od razu, bez czekania na koniec wypowiedzi. */
@@ -389,7 +447,7 @@
         sticky = stickyNext;
         if (stickyNext) {
           wanted = true;
-          start(f);
+          start(f, true);
         }
       }
       if (typing && f.getAttribute("data-sticky")) f.elements.say.focus();

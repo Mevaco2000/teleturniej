@@ -50,6 +50,7 @@ Odświeżenie strony lub chwilowe wyłączenie telefonu czy telewizora nie przer
 W 1 z 10, Familiadzie, The Floor i Jaka to melodia nie ma listy odpowiedzi. Gracz stuka duży mikrofon i mówi odpowiedź albo ją wpisuje. Milionerzy zostają przy ABCD, bo tak wygląda ten format.
 
 - **Rozpoznawanie mowy** robi przeglądarka telefonu (Chrome na Androidzie, Safari na iPhonie). Wymaga HTTPS, więc działa w grze przez internet. Przy pierwszym użyciu telefon zapyta o zgodę na mikrofon. Gdy mikrofonu nie ma, zostaje pole tekstowe, w którym zadziała też dyktowanie z klawiatury.
+- **Start mikrofonu:** po stuknięciu telefon potrzebuje chwili, żeby zacząć słuchać (napis **Chwila…**). Mów, gdy pojawi się **mów teraz** i telefon krótko zawibruje. Słowa powiedziane wcześniej przepadają.
 - **Wysyłanie:** usłyszany tekst pojawia się pod mikrofonem jako zielony przycisk. Stuknięcie go wysyła odpowiedź od razu, a bez stukania odpowiedź idzie sama po nieco ponad sekundzie ciszy. Gdy telefon przestanie słuchać, zanim cokolwiek powiesz, mikrofon włącza się ponownie. Ponowne stuknięcie mikrofonu go wyłącza.
 - **Telewizor cichnie**, gdy ktoś mówi do telefonu: lektor przestaje czytać, a muzyka w tle milknie, żeby nie zagłuszała odpowiedzi.
 - **Ocena odpowiedzi** jest wyrozumiała: przyjmuje odmianę („w Warszawie”), samo nazwisko („Kopernik”), liczby słownie („tysiąc czterysta dziesięć”) i dodatki typu „chyba”. Nie przejdzie wyliczanka kilku odpowiedzi ani odpowiedź, która pasuje też do innej opcji (samo „Bolesław”).

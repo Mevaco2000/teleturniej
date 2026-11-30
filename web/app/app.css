@@ -212,6 +212,8 @@ button:disabled { cursor: default; }
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .4); }
   50% { box-shadow: 0 0 0 14px rgba(255, 255, 255, 0); }
 }
+/* Mikrofon jeszcze się włącza: przygaszony i bez pulsu, żeby gracz zaczekał z odpowiedzią. */
+.listening.warming .mic { opacity: .6; animation: none; }
 @media (prefers-reduced-motion: reduce) { .listening .mic { animation: none; } }
 /* Usłyszany tekst jest przyciskiem: stuknięcie wysyła go od razu, a po chwili ciszy idzie sam. */
 .has-heard .mic { min-height: 120px; }
