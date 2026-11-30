@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from .games import GAMES
+from .lector import Lector
 
 log = logging.getLogger("teleturniej")
 
@@ -20,6 +21,10 @@ PALETTE = ["#ff5a5f", "#ffb400", "#2ec4b6", "#4d96ff", "#b388ff", "#ff7ac6",
 MAX_PLAYERS = 16
 MAX_NAME = 16
 HOST_GRACE_SECONDS = 30
+# Telefon zgłasza włączony mikrofon, a telewizor wtedy cichnie. Gdyby telefon nie zgłosił
+# końca (np. zgasł), cisza mija sama po tym czasie.
+MIC_HOLD_SECONDS = 30
+SETTINGS = ("lector", "music")
 
 
 @dataclass
@@ -47,10 +52,11 @@ def clean_name(raw: Any) -> str:
 
 class Session:
     def __init__(self, clock, content, music, join_url: str = "", tv_url: str = "",
-                 rng: Optional[random.Random] = None, code: str = ""):
+                 rng: Optional[random.Random] = None, code: str = "", lector: Optional[Lector] = None):
         self.clock = clock
         self.content = content
         self.music = music
+        self.lector = lector or Lector()
         self.rng = rng or random.Random()
         self.join_url = join_url
         self.tv_url = tv_url
@@ -66,6 +72,9 @@ class Session:
             gid: {d["key"]: d["default"] for d in cls.option_defs} for gid, cls in GAMES.items()
         }
         self.notice: Optional[str] = None
+        # Dźwięk na telewizorze: lektor czyta pytania, a w tle gra muzyka.
+        self.settings = {key: True for key in SETTINGS}
+        self._mics: dict[str, Any] = {}
         self._fx: deque = deque(maxlen=12)
         self._fx_id = 0
         self._flush_pending = False
@@ -133,12 +142,16 @@ class Session:
             "catalog": self._catalog(),
             "tvCount": len(self.tvs),
             "notice": self.notice,
+            "settings": self.settings,
         }
 
     def tv_state(self) -> dict:
         state = self._base_state()
         state["fx"] = list(self._fx)
         state["game"] = self.game.tv_view() if self.game else None
+        text = self.game.speech() if self.game and self.settings["lector"] else None
+        state["say"] = self.lector.item(text) if text else None
+        state["hush"] = bool(self._mics)
         return state
 
     def player_state(self, player: Player) -> dict:
@@ -217,6 +230,7 @@ class Session:
             player = self.players.get(conn.player_id)
             if player and player.conn is conn:
                 player.conn = None
+                self._mic(player.id, False)
                 self._ensure_host()
                 if self.game:
                     self.guard(self.game.on_player_away, player.id)
@@ -257,6 +271,7 @@ class Session:
         player = self.players.pop(pid, None)
         if not player:
             return
+        self._mic(pid, False)
         if player.conn is not None:
             # Połączenie zostaje otwarte, żeby ta osoba mogła od razu dołączyć ponownie.
             player.conn.send({"t": "removed"})
@@ -301,11 +316,24 @@ class Session:
             return
         if action == "leave":
             self._remove(pid)
+        elif action == "mic":
+            self._mic(pid, msg.get("v") is True)
         elif pid == self.host_id and action in self._HOST_ACTIONS:
             self._HOST_ACTIONS[action](self, msg)
             self.touch()
         elif self.game:
             self.guard(self.game.on_action, pid, action, msg)
+
+    def _mic(self, pid: str, on: bool) -> None:
+        """Gracz mówi do telefonu: lektor milknie, a muzyka w tle cichnie, żeby nie zagłuszać mowy."""
+        handle = self._mics.pop(pid, None)
+        if handle is not None:
+            handle.cancel()
+        if on:
+            self._mics[pid] = self.clock.call_later(MIC_HOLD_SECONDS, lambda: self._mic(pid, False))
+        # Kolejne „mikrofon włączony” tylko przedłużają ciszę, bez rozsyłania stanu.
+        if (handle is None) == on:
+            self.touch()
 
     # --- Działania gospodarza ----------------------------------------------
 
@@ -344,6 +372,11 @@ class Session:
             self.game = None
             self.selected = None
 
+    def _set_setting(self, msg: dict) -> None:
+        key, value = msg.get("key"), msg.get("v")
+        if key in self.settings and isinstance(value, bool):
+            self.settings[key] = value
+
     def _kick(self, msg: dict) -> None:
         pid = msg.get("v")
         if isinstance(pid, str) and pid in self.players and pid != self.host_id:
@@ -355,6 +388,7 @@ class Session:
         "start_game": _start_game,
         "end_game": _end_game,
         "kick": _kick,
+        "set_setting": _set_setting,
     }
 
     def abort_game(self, message: str) -> None:
@@ -379,6 +413,9 @@ class Session:
                 log.exception("Błąd przy zatrzymywaniu gry")
             self.game = None
         self._cancel_host_timer()
+        for handle in self._mics.values():
+            handle.cancel()
+        self._mics.clear()
         for task in list(self._tasks):
             task.cancel()
         self.closed = True

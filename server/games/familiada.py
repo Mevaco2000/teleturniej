@@ -274,6 +274,11 @@ class Familiada(Game):
             "players": [self.s.pinfo(p) for p in self.teams[team]],
         }
 
+    def speech(self) -> Optional[str]:
+        if self.question and self.screen in ("duel_buzz", "answer", "picked"):
+            return self.question["q"]
+        return None
+
     def view_tv(self) -> dict:
         board = []
         for rank, answer in enumerate(self.answers):

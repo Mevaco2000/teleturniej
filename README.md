@@ -50,12 +50,23 @@ Odświeżenie strony lub chwilowe wyłączenie telefonu czy telewizora nie przer
 W 1 z 10, Familiadzie, The Floor i Jaka to melodia nie ma listy odpowiedzi. Gracz stuka duży mikrofon i mówi odpowiedź albo ją wpisuje. Milionerzy zostają przy ABCD, bo tak wygląda ten format.
 
 - **Rozpoznawanie mowy** robi przeglądarka telefonu (Chrome na Androidzie, Safari na iPhonie). Wymaga HTTPS, więc działa w grze przez internet. Przy pierwszym użyciu telefon zapyta o zgodę na mikrofon. Gdy mikrofonu nie ma, zostaje pole tekstowe, w którym zadziała też dyktowanie z klawiatury.
+- **Wysyłanie:** usłyszany tekst pojawia się pod mikrofonem jako zielony przycisk. Stuknięcie go wysyła odpowiedź od razu, a bez stukania odpowiedź idzie sama po nieco ponad sekundzie ciszy. Gdy telefon przestanie słuchać, zanim cokolwiek powiesz, mikrofon włącza się ponownie. Ponowne stuknięcie mikrofonu go wyłącza.
+- **Telewizor cichnie**, gdy ktoś mówi do telefonu: lektor przestaje czytać, a muzyka w tle milknie, żeby nie zagłuszała odpowiedzi.
 - **Ocena odpowiedzi** jest wyrozumiała: przyjmuje odmianę („w Warszawie”), samo nazwisko („Kopernik”), liczby słownie („tysiąc czterysta dziesięć”) i dodatki typu „chyba”. Nie przejdzie wyliczanka kilku odpowiedzi ani odpowiedź, która pasuje też do innej opcji (samo „Bolesław”).
 - **Gospodarz jak prowadzący:** w 1 z 10 po źle ocenionej odpowiedzi widzi przycisk **Uznaj odpowiedź**, gdy telefon coś przekręcił.
 - **The Floor:** mikrofon słucha przez cały Twój czas, a słowo „pas” losuje nowe hasło.
 - Kilka pytań nie nadaje się do odpowiedzi z głowy (wzory chemiczne, „Który z tych…”). Przy nich telefon sam pokaże opcje.
 - Łatwiejszy tryb z listą odpowiedzi włączysz w opcjach gry: **Odpowiedzi → Do wyboru**.
 - W 1 z 10 opcja **Pytania** ustawia poziom. **Trudne** (domyślnie) losuje w rundzie 1 pytania średnie, w rundzie 2 trudne, a w finale trudne i bardzo trudne. **Normalne** zaczyna od łatwych.
+
+### Lektor i muzyka w tle
+
+Telewizor czyta pytania na głos i gra w tle spokojny podkład. Gospodarz wyłączy jedno i drugie w poczekalni, w sekcji **Dźwięk na telewizorze**.
+
+- **Lektor** czyta pytania w 1 z 10 i Familiadzie, pytania z odpowiedziami w Milionerach oraz kategorię pojedynku w The Floor. Imion graczy nie czyta.
+- **Głos** to męski głos neuronowy „Marek” z czytnika Microsoft Edge (biblioteka `edge-tts` z `requirements.txt`). Serwer wysyła do tej usługi tylko treść pytań, a nagrania zapisuje w `data/cache/tts`, więc każde pytanie syntezuje raz. Bez internetu albo bez tej biblioteki telewizor czyta polskim głosem wbudowanym w przeglądarkę. Gdy przeglądarka telewizora nie ma polskiego głosu, lektor milczy.
+- **Muzyka w tle** jest grana przez syntezator przeglądarki, więc nie potrzebuje plików ani internetu. Przycicha pod lektorem i nie gra w „Jaka to melodia”.
+- Lektor i muzyka ruszają po naciśnięciu **OK** na pilocie, tak jak pozostałe dźwięki.
 
 ### Milionerzy dla wielu osób
 
@@ -151,6 +162,7 @@ Bardzo stare telewizory mogą nie otworzyć adresu HTTPS z powodu nieaktualnych 
 server/        logika gier i serwer (aiohttp); stan gry jest tylko tutaj
   rooms.py     pokoje z kodami: każdy telewizor zakłada własną grę
   answers.py   ocena odpowiedzi mówionych i pisanych (odmiana, liczby słownie, próba z błędnych opcji)
+  lector.py    lektor: synteza mowy pytań (edge-tts) z pamięcią nagrań
   games/       każda gra to automat stanów; każdy etap oczekiwania ma limit czasu
 web/tv/        ekran telewizora
 web/app/       PWA na telefon; ekrany gier opisuje serwer listą bloków

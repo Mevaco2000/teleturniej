@@ -106,9 +106,26 @@
     }
     Core.patch(stage, html);
     Sound.apply(game && game.audio ? game.audio : null);
+    Lector.apply(state.say || null, !!state.hush);
+    updateAmbient();
     // W trakcie gry bez muzyki przypomnienie nie może zasłaniać pytań.
     unlockButton.className = game && game.id !== "melody" ? "unlock compact" : "unlock";
   }
+
+  /* Muzyka w tle nie gra pod utworami w „Jaka to melodia” ani wtedy, gdy ktoś mówi do telefonu. */
+  function updateAmbient() {
+    if (!state) return;
+    var game = state.game;
+    var settings = state.settings || {};
+    var songs = !!(game && (game.id === "melody" || game.audio));
+    Ambient.apply({
+      on: Sound.isUnlocked() && settings.music !== false && !state.hush && !songs,
+      mood: game ? "game" : "lobby",
+      duck: Lector.speaking()
+    });
+  }
+
+  Lector.onChange(updateAmbient);
 
   function playEffects() {
     var effects = state.fx || [];
@@ -134,7 +151,13 @@
   /* --- Odblokowanie dźwięku i pełny ekran --- */
 
   function unlock() {
+    var first = !Sound.isUnlocked();
     Sound.unlock();
+    if (first) {
+      // Pytanie wyświetlone przed odblokowaniem dźwięku lektor czyta od początku.
+      Lector.reset();
+      render();
+    }
     unlockButton.hidden = true;
     document.documentElement.className = "unlocked";
     var el = document.documentElement;

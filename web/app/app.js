@@ -117,21 +117,48 @@
   /* --- Odpowiedź z głowy: rozpoznawanie mowy wbudowane w przeglądarkę telefonu ---
      Chrome na Androidzie i Safari na iPhonie zamieniają mowę na tekst (wymaga HTTPS i internetu).
      Tekst z kilkoma wariantami rozpoznania idzie do serwera, który ocenia odpowiedź. Gdy mowy
-     nie ma, zostaje pole tekstowe, a w nim dyktowanie z klawiatury telefonu. */
+     nie ma, zostaje pole tekstowe, a w nim dyktowanie z klawiatury telefonu.
+
+     Przeglądarki różnie kończą wypowiedź: Safari i część telefonów z Androidem pokazują tekst
+     roboczy, ale nigdy nie zatwierdzają go jako końcowego. Dlatego odpowiedź idzie do serwera
+     po chwili ciszy albo od razu po stuknięciu w usłyszany tekst. Gdy przeglądarka przestanie
+     słuchać, zanim gracz coś powie, mikrofon włącza się ponownie. */
 
   var MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V5.5a3.5 3.5 0 0 0-7 0V11a3.5 3.5 0 0 0 3.5 3.5zm6-3.5a6 6 0 0 1-12 0H4.2a7.8 7.8 0 0 0 6.9 7.7V21h1.8v-2.3a7.8 7.8 0 0 0 6.9-7.7z"/></svg>';
 
   var Voice = (function () {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     var api = { supported: !!SR && !!window.isSecureContext };
+    // Tyle ciszy po ostatnim usłyszanym słowie kończy odpowiedź.
+    var SETTLE_MS = 1300;
+    // Tyle razy mikrofon wraca, gdy przeglądarka skończyła słuchać, nie słysząc odpowiedzi.
+    var MAX_RETRIES = 6;
+    var TV_REFRESH_MS = 10000;
     var rec = null;
     var form = null;
+    // The Floor: mikrofon słucha przez cały czas gracza, a każda wypowiedź to osobna odpowiedź.
     var sticky = false;
-    var auto = false;
+    // Gracz chce mówić: mikrofon słucha, dopóki nie padnie odpowiedź albo gracz go nie wyłączy.
+    var wanted = false;
+    // Usłyszany tekst roboczy, który jeszcze nie poszedł do serwera.
+    var heard = null;
+    var retries = 0;
+    var settleTimer = null;
     var restartTimer = null;
+    var tvMuted = false;
+    var tvMutedAt = 0;
 
     function alive(f) {
       return !!f && document.body.contains(f);
+    }
+
+    /* Telewizor cichnie (lektor i muzyka), dopóki mikrofon słucha, żeby nie zagłuszał gracza. */
+    function quietTv(on) {
+      var now = Date.now();
+      if (on === tvMuted && (!on || now - tvMutedAt < TV_REFRESH_MS)) return;
+      tvMuted = on;
+      if (on) tvMutedAt = now;
+      action("mic", on);
     }
 
     function status(f, text, cls) {
@@ -141,30 +168,40 @@
       el.className = "heard" + (cls ? " " + cls : "");
     }
 
+    function showHeard(f) {
+      var button = f && f.querySelector(".say-now");
+      if (!button) return;
+      if (heard) {
+        button.querySelector(".say-text").textContent = "„" + heard + "”";
+        button.hidden = false;
+        f.classList.add("has-heard");
+        status(f, "", "");
+      } else {
+        button.hidden = true;
+        f.classList.remove("has-heard");
+      }
+    }
+
     function listening(f, on) {
       if (!f) return;
       if (on) f.classList.add("listening"); else f.classList.remove("listening");
       var label = f.querySelector(".mic-label");
-      if (label) label.textContent = on ? "Słucham… mów teraz" : "Stuknij i powiedz";
+      if (label) label.textContent = on ? (sticky ? "Słucham… stuknij, by wyłączyć" : "Słucham… mów teraz") : "Stuknij i powiedz";
     }
 
-    function deliver(f, texts) {
-      if (!alive(f) || !texts.length) return;
-      if (f.getAttribute("data-auto")) {
-        api.send(f, texts[0], texts.slice(1));
-      } else {
-        f.elements.say.value = texts[0];
-        f.recognized = texts[0];
-        f.alts = texts.slice(1);
-        status(f, "", "");
+    function clearTimers() {
+      if (settleTimer) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
       }
-    }
-
-    function halt() {
       if (restartTimer) {
         clearTimeout(restartTimer);
         restartTimer = null;
       }
+    }
+
+    function halt() {
+      clearTimers();
       if (rec) {
         var r = rec;
         rec = null;
@@ -173,24 +210,66 @@
       listening(form, false);
     }
 
-    function start(f, automatic) {
+    function stop() {
+      wanted = false;
+      heard = null;
+      halt();
+      showHeard(form);
+      quietTv(false);
+    }
+
+    function deliver(f, texts) {
+      heard = null;
+      if (!sticky) {
+        // Jedno stuknięcie to jedna odpowiedź: spóźniony wynik przeglądarki nie wyśle jej drugi raz.
+        stop();
+      } else if (rec) {
+        // W The Floor słuchamy dalej, ale od czystej kartki, żeby ta sama wypowiedź nie wróciła.
+        halt();
+        restartSoon();
+      }
+      showHeard(f);
+      if (!alive(f) || !texts.length) return;
+      if (f.getAttribute("data-auto")) {
+        api.send(f, texts[0], texts.slice(1));
+      } else {
+        f.elements.say.value = texts[0];
+        f.recognized = texts[0];
+        f.alts = texts.slice(1);
+      }
+    }
+
+    function restartSoon() {
+      if (restartTimer) clearTimeout(restartTimer);
+      listening(form, true);
+      restartTimer = setTimeout(function () {
+        restartTimer = null;
+        if (wanted && !rec && alive(form)) start(form);
+      }, 150);
+    }
+
+    function giveUp(text) {
+      stop();
+      sticky = false;
+      status(form, text, "bad");
+    }
+
+    function start(f) {
       if (!api.supported || !alive(f)) return;
       halt();
       form = f;
-      auto = !!automatic;
-      sticky = !!f.getAttribute("data-sticky");
       var r = new SR();
       r.lang = "pl-PL";
       r.interimResults = true;
       r.maxAlternatives = 5;
-      // The Floor: mikrofon słucha przez cały czas gracza, a każda wypowiedź to osobna odpowiedź.
       r.continuous = sticky;
       r.onresult = function (e) {
         if (rec !== r) return;
+        var interim = "";
         for (var i = e.resultIndex; i < e.results.length; i++) {
           var result = e.results[i];
           if (!result.isFinal) {
-            status(form, result[0].transcript, "interim");
+            interim += result[0].transcript;
             continue;
           }
           var texts = [];
@@ -198,47 +277,63 @@
             var t = String(result[j].transcript || "").trim();
             if (t && texts.indexOf(t) < 0) texts.push(t);
           }
-          deliver(form, texts);
+          if (texts.length) {
+            deliver(form, texts);
+            if (rec !== r) return;
+          }
         }
+        interim = interim.trim();
+        if (!interim) return;
+        heard = interim;
+        retries = 0;
+        showHeard(form);
+        if (settleTimer) clearTimeout(settleTimer);
+        settleTimer = setTimeout(function () {
+          settleTimer = null;
+          if (rec === r && heard) deliver(form, [heard]);
+        }, SETTLE_MS);
       };
       r.onerror = function (e) {
         if (rec !== r) return;
         var why = e.error;
         if (why === "not-allowed" || why === "service-not-allowed") {
-          sticky = false;
-          status(form, auto ? "Stuknij mikrofon, żeby mówić." :
-            "Brak zgody na mikrofon. Zezwól na niego w ustawieniach przeglądarki albo wpisz odpowiedź.", "bad");
+          giveUp("Brak zgody na mikrofon. Zezwól na niego w ustawieniach przeglądarki albo wpisz odpowiedź.");
         } else if (why === "audio-capture") {
-          sticky = false;
-          status(form, "Nie znaleziono mikrofonu. Wpisz odpowiedź.", "bad");
+          giveUp("Nie znaleziono mikrofonu. Wpisz odpowiedź.");
         } else if (why === "network") {
-          sticky = false;
-          status(form, "Rozpoznawanie mowy potrzebuje internetu. Wpisz odpowiedź.", "bad");
-        } else if (why === "no-speech" && !sticky) {
-          status(form, "Nic nie usłyszałem. Stuknij i spróbuj jeszcze raz.", "bad");
+          giveUp("Rozpoznawanie mowy potrzebuje internetu. Wpisz odpowiedź.");
         }
+        // „no-speech” i „aborted”: o ponownym nasłuchu decyduje onend.
       };
       r.onend = function () {
         if (rec !== r) return;
         rec = null;
-        listening(form, false);
-        // Przeglądarka sama kończy nasłuch po chwili ciszy; w The Floor wznawiamy go od razu.
-        if (sticky && alive(form)) {
-          restartTimer = setTimeout(function () {
-            restartTimer = null;
-            if (sticky && !rec && alive(form)) start(form, true);
-          }, 200);
+        if (settleTimer) {
+          clearTimeout(settleTimer);
+          settleTimer = null;
         }
+        // Przeglądarka skończyła, nie zatwierdzając tekstu roboczego: liczy się to, co usłyszała.
+        if (heard && alive(form)) {
+          deliver(form, [heard]);
+          if (!wanted) return;
+        }
+        if (wanted && alive(form) && (sticky || retries < MAX_RETRIES)) {
+          if (!sticky) retries += 1;
+          restartSoon();
+          return;
+        }
+        var silent = wanted && !sticky;
+        stop();
+        if (silent) status(form, "Nic nie usłyszałem. Stuknij i spróbuj jeszcze raz.", "bad");
       };
       rec = r;
       try {
         r.start();
         listening(f, true);
-        if (!automatic) status(f, "", "");
+        quietTv(true);
       } catch (err) {
         rec = null;
-        sticky = false;
-        status(f, "Nie udało się włączyć mikrofonu. Wpisz odpowiedź.", "bad");
+        giveUp("Nie udało się włączyć mikrofonu. Wpisz odpowiedź.");
       }
     }
 
@@ -251,12 +346,24 @@
     };
 
     api.toggle = function (f) {
-      if (rec && form === f) {
+      if (wanted && form === f) {
         sticky = false;
-        halt();
-      } else {
-        start(f, false);
+        stop();
+        return;
       }
+      form = f;
+      sticky = !!f.getAttribute("data-sticky");
+      wanted = true;
+      heard = null;
+      retries = 0;
+      status(f, "", "");
+      showHeard(f);
+      start(f);
+    };
+
+    /* Stuknięcie w usłyszany tekst wysyła go od razu, bez czekania na koniec wypowiedzi. */
+    api.sendHeard = function (f) {
+      if (heard && f === form) deliver(f, [heard]);
     };
 
     /* Po każdym odświeżeniu ekranu: wyniki trafiają do aktualnego pola, a bez pola mikrofon milknie.
@@ -266,27 +373,31 @@
       if (f === form) return;
       var keep = sticky;
       if (!f) {
-        halt();
+        stop();
         sticky = keep;
         form = null;
         return;
       }
       var stickyNext = keep && !!f.getAttribute("data-sticky");
-      if (rec && stickyNext) {
+      if (stickyNext && wanted) {
         form = f;
         listening(f, true);
+        showHeard(f);
       } else {
-        halt();
+        stop();
         form = f;
         sticky = stickyNext;
-        if (stickyNext) start(f, true);
+        if (stickyNext) {
+          wanted = true;
+          start(f);
+        }
       }
       if (typing && f.getAttribute("data-sticky")) f.elements.say.focus();
     };
 
     api.reset = function () {
       sticky = false;
-      halt();
+      stop();
       form = null;
     };
 
@@ -297,7 +408,9 @@
     var voice = Voice.supported;
     return '<form class="answer-box" data-key="ans-' + esc(b.key) + '" data-keep="1" data-answer="' + esc(b.action) + '"' +
       (b.auto ? ' data-auto="1"' : "") + (b.sticky ? ' data-sticky="1"' : "") + ' autocomplete="off">' +
-      (voice ? '<button type="button" class="mic" data-mic="1">' + MIC_ICON + '<span class="mic-label">Stuknij i powiedz</span></button>' : "") +
+      (voice ? '<button type="button" class="mic" data-mic="1">' + MIC_ICON + '<span class="mic-label">Stuknij i powiedz</span></button>' +
+        '<button type="button" class="say-now" data-say-now="1" hidden><span class="say-text"></span>' +
+        "<small>Stuknij, aby wysłać teraz</small></button>" : "") +
       '<div class="heard" aria-live="polite"></div>' +
       '<div class="type-row"><input name="say" type="text" maxlength="160" autocomplete="off" autocorrect="off" ' +
       'autocapitalize="sentences" spellcheck="false" enterkeyhint="send" aria-label="Odpowiedź" placeholder="' +
@@ -390,6 +503,19 @@
     return html;
   }
 
+  function renderSoundSettings() {
+    var settings = state.settings || {};
+    var html = "<h3>Dźwięk na telewizorze</h3>";
+    [["lector", "Lektor czyta pytania"], ["music", "Muzyka w tle"]].forEach(function (row) {
+      var on = settings[row[0]] !== false;
+      html += '<div class="option-group"><label>' + row[1] + '</label><div class="chips">' +
+        '<button class="chip ' + (on ? "on" : "") + '" data-setting="' + row[0] + '" data-value="true">Włączone</button>' +
+        '<button class="chip ' + (on ? "" : "on") + '" data-setting="' + row[0] + '" data-value="false">Wyłączone</button>' +
+        "</div></div>";
+    });
+    return html;
+  }
+
   function renderLobby() {
     var html = '<div class="screen lobby"><header class="bar"><div><strong>Sutoliada</strong><small>Kod gry: ' + esc(state.room) +
       " · Graczy: " + state.players.length + "</small></div></header>" +
@@ -401,7 +527,7 @@
         html += '<div class="msg info tv-missing">Telewizor się rozłączył. Otwórz na nim ponownie:<br><b>' +
           esc(state.tvUrl.replace(/^https?:\/\//, "")) + "</b></div>";
       }
-      html += renderLobbyHost();
+      html += renderLobbyHost() + renderSoundSettings();
     } else {
       var game = selectedGame();
       html += '<div class="msg big">' + (game ? "Gospodarz wybrał: " + esc(game.title) : "Gospodarz wybiera grę…") + "</div>";
@@ -462,6 +588,11 @@
       action("set_option", JSON.parse(target.getAttribute("data-value")), { key: option });
       return;
     }
+    var setting = target.getAttribute("data-setting");
+    if (setting) {
+      action("set_setting", JSON.parse(target.getAttribute("data-value")), { key: setting });
+      return;
+    }
     var question = target.getAttribute("data-confirm");
     if (question && !window.confirm(question)) return;
     var name = target.getAttribute("data-action");
@@ -496,6 +627,10 @@
     if (control && control.getAttribute("data-mic")) {
       vibrate(20);
       Voice.toggle(control.form);
+      return;
+    }
+    if (control && control.getAttribute("data-say-now")) {
+      Voice.sendHeard(control.form);
       return;
     }
     if (!control || control.form) return;

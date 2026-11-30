@@ -292,6 +292,11 @@ class Tournament(Game):
             return self.child.player_view(pid)
         return super().player_view(pid)
 
+    def speech(self) -> Optional[str]:
+        if self.screen == "playing" and self.child:
+            return self.child.speech()
+        return None
+
     def view_tv(self) -> dict:  # tv_view jest nadpisane w całości
         return {}
 

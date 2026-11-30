@@ -213,9 +213,29 @@ button:disabled { cursor: default; }
   50% { box-shadow: 0 0 0 14px rgba(255, 255, 255, 0); }
 }
 @media (prefers-reduced-motion: reduce) { .listening .mic { animation: none; } }
+/* Usłyszany tekst jest przyciskiem: stuknięcie wysyła go od razu, a po chwili ciszy idzie sam. */
+.has-heard .mic { min-height: 120px; }
+.has-heard .mic svg { width: 48px; height: 48px; }
+.say-now {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--good);
+  color: #04210f;
+  text-align: center;
+  animation: say-in .15s ease-out;
+}
+.say-text { font: 800 26px "Barlow Condensed", "Barlow", system-ui, sans-serif; overflow-wrap: anywhere; }
+.say-now small { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; opacity: .75; }
+.say-now:active { transform: scale(.985); }
+@keyframes say-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .say-now { animation: none; } }
 .heard { min-height: 26px; text-align: center; font-size: 21px; font-weight: 700; overflow-wrap: anywhere; }
 .heard:empty { min-height: 0; }
-.heard.interim { color: var(--muted); font-style: italic; }
 .heard.sent { color: #6df0a2; }
 .heard.bad { color: #ff9a9d; font-size: 16px; font-weight: 600; }
 .type-row { display: flex; gap: 8px; }

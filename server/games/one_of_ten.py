@@ -298,6 +298,11 @@ class OneOfTen(Game):
 
     # --- Widoki ------------------------------------------------------------
 
+    def speech(self) -> Optional[str]:
+        if self.q and self.screen in ("ask", "buzz"):
+            return self.q.text
+        return None
+
     def view_tv(self) -> dict:
         pool = self.finalists if self.round == 3 else self.roster
         players = []

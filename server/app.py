@@ -15,6 +15,7 @@ from typing import Optional
 import segno
 from aiohttp import WSMsgType, web
 
+from .lector import Lector
 from .music import MusicLibrary
 from .rooms import Rooms
 
@@ -69,6 +70,7 @@ def _is_loopback(host: str) -> bool:
 ROOMS = web.AppKey("rooms", Rooms)
 MUSIC = web.AppKey("music", MusicLibrary)
 LINKS = web.AppKey("links", Links)
+LECTOR = web.AppKey("lector", Lector)
 
 
 def _dumps(obj) -> str:
@@ -168,6 +170,14 @@ async def song_handler(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path)
 
 
+async def tts_handler(request: web.Request) -> web.StreamResponse:
+    # 404 to sygnał dla telewizora, żeby przeczytał tekst głosem przeglądarki.
+    path = await request.app[LECTOR].path(request.match_info["key"])
+    if path is None:
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={"Content-Type": "audio/mpeg"})
+
+
 async def art_handler(request: web.Request) -> web.StreamResponse:
     path = request.app[MUSIC].art_path(request.match_info["id"])
     if path is None:
@@ -198,11 +208,12 @@ async def no_stale_files(request: web.Request, handler):
     return response
 
 
-def build_app(rooms: Rooms, music: MusicLibrary, links: Links) -> web.Application:
+def build_app(rooms: Rooms, music: MusicLibrary, links: Links, lector: Optional[Lector] = None) -> web.Application:
     app = web.Application(middlewares=[no_stale_files])
     app[ROOMS] = rooms
     app[MUSIC] = music
     app[LINKS] = links
+    app[LECTOR] = lector or Lector()
     app.router.add_get("/", root_handler)
     app.router.add_get("/healthz", health_handler)
     app.router.add_get("/tv", tv_redirect)
@@ -212,6 +223,7 @@ def build_app(rooms: Rooms, music: MusicLibrary, links: Links) -> web.Applicatio
     app.router.add_get("/qr.svg", qr_handler)
     app.router.add_get("/media/song/{id}", song_handler)
     app.router.add_get("/media/art/{id}", art_handler)
+    app.router.add_get("/media/tts/{key}", tts_handler)
     app.router.add_static("/tv/", WEB_DIR / "tv")
     app.router.add_static("/app/", WEB_DIR / "app")
     app.router.add_static("/shared/", WEB_DIR / "shared")

@@ -25,6 +25,19 @@ TURN_END_SECONDS = 5
 HELPER_ACCURACY = {1: 0.95, 2: 0.8, 3: 0.6, 4: 0.45}
 # Zakłady w trybie jednego fotela: żetony na start i stawki do wyboru (plus „va banque”).
 START_CHIPS = 1000
+def _sentence(text: str) -> str:
+    # Kropka na końcu daje lektorowi pauzę między pytaniem a kolejnymi odpowiedziami.
+    text = text.strip()
+    return text if text.endswith((".", "?", "!", ":", "…")) else text + "."
+
+
+def read_out(q, prize: str) -> str:
+    """Pytanie z odpowiedziami tak, jak czyta je prowadzący."""
+    parts = [f"Pytanie za {prize}.", _sentence(q.text)]
+    parts += [f"{LETTERS[i]}: {_sentence(label)}" for i, label in enumerate(q.options)]
+    return " ".join(parts)
+
+
 STAKES = (100, 250, 500)
 BET_SIDES = ("right", "wrong")
 
@@ -376,6 +389,15 @@ class Millionaires(Game):
             self._close_call(self.name(pid), None)
 
     # --- Widoki ------------------------------------------------------------
+
+    def speech(self) -> Optional[str]:
+        if not self.q:
+            return None
+        if self.screen == "qualify":
+            return self.q.text
+        if self.screen in ("question", "audience", "phone_pick", "phone_call"):
+            return read_out(self.q, money(LADDER[self.level]))
+        return None
 
     def _main_timer(self) -> Optional[dict]:
         if self.screen in ("question", "audience", "phone_pick", "phone_call", "qualify"):

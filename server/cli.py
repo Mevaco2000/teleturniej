@@ -16,6 +16,7 @@ from aiohttp import web
 from .app import ROOT, Links, build_app
 from .clock import RealClock
 from .content import Content
+from .lector import Lector
 from .music import MusicLibrary
 from .net import lan_addresses, windows_public_network
 from .rooms import Rooms
@@ -65,15 +66,17 @@ def _build_links(args: argparse.Namespace, ip: str) -> Links:
     return Links(public=public, lan=f"http://{ip}:{args.port}")
 
 
-def _build_rooms(data_dir: Path = ROOT / "data") -> tuple[Rooms, MusicLibrary]:
+def _build_rooms(data_dir: Path = ROOT / "data") -> tuple[Rooms, MusicLibrary, Lector]:
     content = Content(data_dir, random.Random())
     music = MusicLibrary(data_dir, data_dir / "cache", random.Random())
+    lector = Lector(data_dir / "cache" / "tts")
     clock = RealClock()
 
     def make_session(code: str, join_url: str, tv_url: str) -> Session:
-        return Session(clock, content, music, join_url=join_url, tv_url=tv_url, rng=random.Random(), code=code)
+        return Session(clock, content, music, join_url=join_url, tv_url=tv_url, rng=random.Random(), code=code,
+                       lector=lector)
 
-    return Rooms(clock, make_session), music
+    return Rooms(clock, make_session), music, lector
 
 
 def _print_cloud_banner(args: argparse.Namespace, links: Links) -> None:
@@ -111,8 +114,8 @@ def _ignore_abrupt_disconnects(loop: asyncio.AbstractEventLoop, context: dict) -
 
 async def _serve(args: argparse.Namespace, links: Links, addresses: list[str]) -> None:
     asyncio.get_running_loop().set_exception_handler(_ignore_abrupt_disconnects)
-    rooms, music = _build_rooms()
-    runner = web.AppRunner(build_app(rooms, music, links), access_log=None)
+    rooms, music, lector = _build_rooms()
+    runner = web.AppRunner(build_app(rooms, music, links, lector), access_log=None)
     await runner.setup()
     sites = [web.TCPSite(runner, "0.0.0.0", args.port)]
     if args.cert:

@@ -321,6 +321,11 @@ class Floor(Game):
         return {"clue": self.card["clue"], "flag": self.card["flag"], "prompt": self.card["prompt"],
                 "options": None if self.voice else self.card["options"]}
 
+    def speech(self) -> Optional[str]:
+        if self.screen == "duel_intro" and self.duel_category:
+            return f"Kategoria: {self.duel_category['name']}."
+        return None
+
     def view_tv(self) -> dict:
         return {
             "cols": self.cols,

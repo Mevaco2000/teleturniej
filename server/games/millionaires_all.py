@@ -10,7 +10,8 @@ from __future__ import annotations
 from typing import Optional
 
 from .base import LETTERS, btn, buttons, msg, options
-from .millionaires import GUARANTEED, HELPER_ACCURACY, LADDER, LOCK_SECONDS, Millionaires, difficulty_for, money
+from .millionaires import (GUARANTEED, HELPER_ACCURACY, LADDER, LOCK_SECONDS, Millionaires, difficulty_for, money,
+                           read_out)
 
 INTRO_SECONDS = 4
 REVEAL_SECONDS = 5
@@ -238,6 +239,11 @@ class MillionairesAll(Millionaires):
         self._maybe_close()
 
     # --- Widoki ------------------------------------------------------------
+
+    def speech(self) -> Optional[str]:
+        if self.q and self.screen == "question":
+            return read_out(self.q, money(LADDER[self.level]))
+        return None
 
     def view_tv(self) -> dict:
         revealed = self.screen == "reveal"

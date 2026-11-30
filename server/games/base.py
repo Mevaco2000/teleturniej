@@ -261,6 +261,15 @@ class Game:
             blocks.append(msg("Gospodarz wybierze kolejną grę."))
         return self.pv(*blocks)
 
+    def speech(self) -> Optional[str]:
+        """Tekst, który lektor czyta na telewizorze na bieżącym ekranie.
+
+        Ten sam tekst na kolejnych ekranach (np. pytanie, a potem odpowiedź gracza) nie jest
+        czytany od nowa. Tylko treść z bazy pytań, nigdy imiona graczy, bo tekst może trafić
+        do zewnętrznej syntezy mowy.
+        """
+        return None
+
     def view_tv(self) -> dict:
         raise NotImplementedError
 

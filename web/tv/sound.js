@@ -169,6 +169,8 @@
 
     isUnlocked: function () { return unlocked; },
 
+    context: context,
+
     unlock: function () {
       var c = context();
       if (c && c.state === "suspended" && c.resume) c.resume();

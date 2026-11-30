@@ -81,8 +81,8 @@ def test_home_network_is_preferred_over_virtual_adapters():
 
 def with_client(check):
     async def run():
-        rooms, music = _build_rooms()
-        client = TestClient(TestServer(build_app(rooms, music, links_for())))
+        rooms, music, lector = _build_rooms()
+        client = TestClient(TestServer(build_app(rooms, music, links_for(), lector)))
         await client.start_server()
         try:
             await check(client, rooms)
@@ -156,6 +156,8 @@ def test_tv_and_phone_meet_in_a_room_over_websocket():
 @pytest.mark.parametrize("path", [
     "/media/song/nieznany",
     "/media/art/nieznany",
+    "/media/tts/nieznany",
+    "/media/tts/0123456789abcdef0123",
     "/app/../../server/cli.py",
     "/shared/..%2f..%2fserver%2fcli.py",
     "/tv/%2e%2e/%2e%2e/requirements.txt",
